@@ -3,22 +3,24 @@
 import logging
 from typing import Any, override
 
-from momonga import Momonga, MomongaSkJoinFailure, MomongaSkScanFailure
+from momonga import Momonga, MomongaConnectionFailure, MomongaSkJoinFailure
 import probatio
 
-from homeassistant.components.usb import (
-    USBDevice,
-    async_scan_serial_ports,
-    human_readable_device_name,
-)
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_DEVICE, CONF_ID, CONF_PASSWORD
-from homeassistant.core import callback
-from homeassistant.helpers.service_info.usb import UsbServiceInfo
+from homeassistant.helpers.selector import SerialPortSelector
 
 from .const import DOMAIN, ENTRY_TITLE
 
 _LOGGER = logging.getLogger(__name__)
+
+DATA_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_DEVICE): SerialPortSelector(),
+        probatio.Required(CONF_ID): str,
+        probatio.Required(probatio.Secret(CONF_PASSWORD)): str,
+    }
+)
 
 
 def _validate_input(device: str, id: str, password: str) -> None:
@@ -27,43 +29,10 @@ def _validate_input(device: str, id: str, password: str) -> None:
         pass
 
 
-def _human_readable_device_name(port: UsbServiceInfo | USBDevice) -> str:
-    return human_readable_device_name(
-        port.device,
-        port.serial_number,
-        port.manufacturer,
-        port.description,
-        port.vid,
-        port.pid,
-    )
-
-
 class BRouteConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Smart Meter B Route."""
 
     VERSION = 1
-
-    device: UsbServiceInfo | None = None
-
-    @callback
-    def _get_discovered_device_id_and_name(
-        self, device_options: dict[str, USBDevice]
-    ) -> tuple[str | None, str | None]:
-        discovered_device_id = self.device.device if self.device else None
-        discovered_device = (
-            device_options.get(discovered_device_id) if discovered_device_id else None
-        )
-        discovered_device_name = (
-            _human_readable_device_name(discovered_device)
-            if discovered_device
-            else None
-        )
-        return discovered_device_id, discovered_device_name
-
-    async def _get_usb_devices(self) -> dict[str, USBDevice]:
-        """Return a list of available USB devices."""
-        devices = await async_scan_serial_ports(self.hass)
-        return {port.device: port for port in devices if isinstance(port, USBDevice)}
 
     @override
     async def async_step_user(
@@ -71,7 +40,7 @@ class BRouteConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Handle the initial step."""
         errors: dict[str, str] = {}
-        device_options = await self._get_usb_devices()
+        suggested_values: dict[str, Any] = {}
         if user_input is not None:
             try:
                 await self.hass.async_add_executor_job(
@@ -80,10 +49,10 @@ class BRouteConfigFlow(ConfigFlow, domain=DOMAIN):
                     user_input[CONF_ID],
                     user_input[CONF_PASSWORD],
                 )
-            except MomongaSkScanFailure:
-                errors["base"] = "cannot_connect"
             except MomongaSkJoinFailure:
                 errors["base"] = "invalid_auth"
+            except MomongaConnectionFailure:
+                errors["base"] = "cannot_connect"
             except Exception:
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
@@ -93,27 +62,14 @@ class BRouteConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title=ENTRY_TITLE, data=user_input)
+            suggested_values = {
+                key: value for key, value in user_input.items() if key != CONF_PASSWORD
+            }
 
-        discovered_device_id, discovered_device_name = (
-            self._get_discovered_device_id_and_name(device_options)
-        )
         return self.async_show_form(
             step_id="user",
-            data_schema=probatio.Schema(
-                {
-                    probatio.Required(
-                        CONF_DEVICE, default=discovered_device_id
-                    ): probatio.In(
-                        {discovered_device_id: discovered_device_name}
-                        if discovered_device_id and discovered_device_name
-                        else {
-                            name: _human_readable_device_name(device)
-                            for name, device in device_options.items()
-                        }
-                    ),
-                    probatio.Required(CONF_ID): str,
-                    probatio.Required(probatio.Secret(CONF_PASSWORD)): str,
-                }
+            data_schema=self.add_suggested_values_to_schema(
+                DATA_SCHEMA, suggested_values
             ),
             errors=errors,
         )
