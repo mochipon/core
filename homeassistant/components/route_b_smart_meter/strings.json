@@ -24,7 +24,21 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "fault_status": {
+        "name": "Fault status"
+      }
+    },
     "sensor": {
+      "fixed_time_consumption": {
+        "name": "Fixed-time consumption"
+      },
+      "fixed_time_energy_timestamp": {
+        "name": "Fixed-time energy timestamp"
+      },
+      "fixed_time_return": {
+        "name": "Fixed-time return"
+      },
       "instantaneous_current_r_phase": {
         "name": "Instantaneous current R phase"
       },
@@ -34,8 +48,17 @@
       "instantaneous_power": {
         "name": "Instantaneous power"
       },
+      "link_quality": {
+        "name": "Link quality"
+      },
+      "signal_strength": {
+        "name": "Signal strength"
+      },
       "total_consumption": {
         "name": "Total consumption"
+      },
+      "total_return": {
+        "name": "Total return"
       }
     }
   }
